@@ -29,6 +29,11 @@ const CONFIG = {
 
   srTolerancePct: 0.02,
   srLevelsPerSide: 2,
+  // Modele "zones" (graphique des fiches): ecart maximal entre pivots d'une
+  // meme zone, en multiple de l'ATR relatif (en % du prix) de la granularite
+  // affichee. 0.3 donne ~1% en 4h, ~2.3% en journalier (proche des 2% du
+  // modele actuel) et ~12% en mensuel sur le marche actuel.
+  srZoneAtrMultiplier: 0.3,
 
   // Une granularite de bougies dediee par horizon plutot qu'une seule
   // fenetre journaliere tranchee en trois: plus juste (un support long

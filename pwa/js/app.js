@@ -212,22 +212,34 @@ function cardEl(entry) {
   const summaryPanel = el("div", { class: "card-panel" }, children);
   const detailsPanel = el("div", { class: "card-panel", hidden: true }, detailsContent(entry));
 
-  const tabSummary = el("button", { class: "card-tab active", type: "button", textContent: "Résumé" });
-  const tabDetails = el("button", { class: "card-tab", type: "button", textContent: "Détails" });
-  const selectTab = (showDetails) => {
-    tabSummary.classList.toggle("active", !showDetails);
-    tabDetails.classList.toggle("active", showDetails);
-    summaryPanel.hidden = showDetails;
-    detailsPanel.hidden = !showDetails;
+  const chartPanel = el("div", { class: "card-panel", hidden: true });
+
+  const tabs = {
+    summary: el("button", { class: "card-tab active", type: "button", textContent: "Résumé" }),
+    details: el("button", { class: "card-tab", type: "button", textContent: "Détails" }),
+    chart: el("button", { class: "card-tab", type: "button", textContent: "Graphique" }),
   };
-  tabSummary.addEventListener("click", () => selectTab(false));
-  tabDetails.addEventListener("click", () => selectTab(true));
+  const panels = { summary: summaryPanel, details: detailsPanel, chart: chartPanel };
+  let chartBuilt = false;
+  const selectTab = (name) => {
+    Object.keys(panels).forEach((key) => {
+      panels[key].hidden = key !== name;
+      tabs[key].classList.toggle("active", key === name);
+    });
+    // Le graphique n'est construit (et ses bougies telechargees) qu'a la premiere ouverture.
+    if (name === "chart" && !chartBuilt) {
+      chartBuilt = true;
+      chartPanel.appendChild(chartPanelEl(entry));
+    }
+  };
+  Object.keys(tabs).forEach((key) => tabs[key].addEventListener("click", () => selectTab(key)));
 
   return el("div", { class: "card" }, [
     header,
-    el("div", { class: "card-tabs" }, [tabSummary, tabDetails]),
+    el("div", { class: "card-tabs" }, [tabs.summary, tabs.details, tabs.chart]),
     summaryPanel,
     detailsPanel,
+    chartPanel,
   ]);
 }
 
@@ -572,7 +584,7 @@ async function processSymbol(watchlistEntry, horizonSet = "medium") {
     gapPctPast: pastRow ? gapOf(pastRow) : null,
   };
 
-  return { result, trendAlert, crossProximity, supertrend, levels, variations, indicators };
+  return { result, trendAlert, crossProximity, supertrend, levels, variations, indicators, source: watchlistEntry };
 }
 
 // Notification navigateur locale pour l'alerte precoce de croisement, sur

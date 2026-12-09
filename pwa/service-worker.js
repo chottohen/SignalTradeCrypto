@@ -21,6 +21,7 @@ const SHELL_FILES = [
   "./js/powerLaw.js",
   "./js/dataFetcher.js",
   "./js/app.js",
+  "./js/chart.js",
   "./js/portfolio.js",
   "./js/driveSync.js",
   "./icons/icon-192.png",

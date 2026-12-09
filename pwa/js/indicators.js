@@ -82,6 +82,15 @@ function atr(candles, period = 14) {
   return emaWilder(trueRange(candles), period);
 }
 
+// ATR relatif: amplitude vraie / cloture precedente, lissee (Wilder). Mesure
+// la volatilite en % du cours. Un ATR en valeur absolue est trompeur sur un
+// historique long ou le prix a beaucoup change de niveau (ex: 130% du cours
+// sur 5 ans de bougies mensuelles).
+function relativeAtr(candles, period = 14) {
+  const tr = trueRange(candles).map((v, i) => v / (i === 0 ? candles[0].close : candles[i - 1].close));
+  return emaWilder(tr, period);
+}
+
 function adx(candles, period = 14) {
   const n = candles.length;
   const plusDM = [0];

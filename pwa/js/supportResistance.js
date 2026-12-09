@@ -39,6 +39,7 @@ function clusterPivots(points, kind, horizon, tolerancePct) {
     kind,
     horizon,
     touches: c.length,
+    firstTouch: c.reduce((min, p) => (p.date < min ? p.date : min), c[0].date),
     lastTouch: c.reduce((max, p) => (p.date > max ? p.date : max), c[0].date),
   }));
 }
@@ -87,4 +88,77 @@ function nearestPair(levels, currentPrice) {
     ? resistances.reduce((a, b) => (a.price - currentPrice < b.price - currentPrice ? a : b))
     : null;
   return { nearestSupport, nearestResistance };
+}
+
+// --- Vue detaillee d'un horizon, pour le graphique des fiches ---
+
+function lastFinite(values) {
+  for (let i = values.length - 1; i >= 0; i--) {
+    if (Number.isFinite(values[i])) return values[i];
+  }
+  return null;
+}
+
+// Modele actuel de l'appli (une ligne par niveau), mais en gardant aussi les
+// niveaux que analyzeSymbol() ecarte: un support au-dessus du cours ou une
+// resistance en dessous n'est pas utilise (active = false).
+function analyzeHorizonDetailed(candles, window, horizon) {
+  const currentPrice = candles[candles.length - 1].close;
+  const levels = findLevels(candles, window, horizon).map((l) => ({
+    ...l,
+    active: (l.kind === "support" && l.price < currentPrice) || (l.kind === "resistance" && l.price > currentPrice),
+  }));
+  return { model: "lines", levels, pivots: swingPoints(candles, window), currentPrice };
+}
+
+// Modele "zones" propose: tous les pivots (hauts et bas) sont regroupes dans
+// des bandes dont la largeur suit la volatilite de la granularite (ATR), au
+// lieu d'une tolerance fixe de 2%. Le role (support/resistance) vient de la
+// position de la bande par rapport au cours, donc un niveau franchi change de
+// role au lieu d'etre ignore. "contested" = le cours est dans la bande.
+function buildZones(candles, window, horizon) {
+  const currentPrice = candles[candles.length - 1].close;
+  const { highs, lows } = swingPoints(candles, window);
+  const relAtr = lastFinite(relativeAtr(candles, CONFIG.atrPeriod));
+  // Tolerance en fraction du prix du niveau (et non du cours actuel): une zone
+  // a 82k garde sa largeur meme si le cours est tombe a 48k.
+  const tolerance = relAtr > 0 ? CONFIG.srZoneAtrMultiplier * relAtr : CONFIG.srTolerancePct;
+
+  const points = [...highs.map((p) => ({ ...p, side: "high" })), ...lows.map((p) => ({ ...p, side: "low" }))].sort(
+    (a, b) => a.price - b.price
+  );
+  const clusters = [];
+  for (const p of points) {
+    const last = clusters[clusters.length - 1];
+    if (last) {
+      const mean = last.reduce((s, x) => s + x.price, 0) / last.length;
+      if (Math.abs(p.price - mean) <= tolerance * mean) {
+        last.push(p);
+        continue;
+      }
+    }
+    clusters.push([p]);
+  }
+
+  const zones = clusters.map((c) => {
+    const prices = c.map((p) => p.price);
+    const low = Math.min(...prices) * (1 - tolerance / 2);
+    const high = Math.max(...prices) * (1 + tolerance / 2);
+    let role = "contested";
+    if (high < currentPrice) role = "support";
+    else if (low > currentPrice) role = "resistance";
+    return {
+      price: prices.reduce((s, x) => s + x, 0) / prices.length,
+      low,
+      high,
+      role,
+      horizon,
+      touches: c.length,
+      highsCount: c.filter((p) => p.side === "high").length,
+      lowsCount: c.filter((p) => p.side === "low").length,
+      firstTouch: Math.min(...c.map((p) => p.date)),
+      lastTouch: Math.max(...c.map((p) => p.date)),
+    };
+  });
+  return { model: "zones", levels: zones, pivots: { highs, lows }, currentPrice, relAtr, tolerance };
 }

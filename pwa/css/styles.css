@@ -526,6 +526,53 @@ main {
   .kv-grid { grid-template-columns: repeat(2, 1fr); }
 }
 
+/* --- Onglet Graphique --- */
+
+.chart-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.chart-seg {
+  display: flex;
+  border: 1px solid #E3E1D8;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.chart-seg-btn {
+  background: #FFFFFF;
+  border: none;
+  border-right: 1px solid #E3E1D8;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: #5F5E5A;
+}
+.chart-seg-btn:last-child {
+  border-right: none;
+}
+.chart-seg-btn.active {
+  background: #EAF3DE;
+  color: #173404;
+  font-weight: 600;
+}
+.chart-pivots {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #5F5E5A;
+}
+.level-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.chart-caption {
+  margin-top: 8px;
+}
+
 .alert-box {
   border-radius: 8px;
   padding: 8px 10px;
