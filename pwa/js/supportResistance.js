@@ -90,6 +90,30 @@ function nearestPair(levels, currentPrice) {
   return { nearestSupport, nearestResistance };
 }
 
+// --- Sommets de cycle (ATH anciens) ---
+
+// Parcourt l'historique et garde chaque record absolu qui a ete suivi d'une
+// baisse d'au moins `drawdownPct` (sur les plus bas) avant d'etre depasse: ce
+// sont les sommets de cycle. Le dernier record (ATH actuel) est toujours
+// renvoye avec current = true. Un record depasse sans baisse suffisante
+// n'est qu'une etape de la meme hausse, il n'est pas garde.
+function cycleAthLevels(candles, drawdownPct = CONFIG.athDrawdownPct) {
+  if (!candles.length) return [];
+  const peaks = [];
+  let cur = { time: candles[0].time, price: candles[0].high, confirmed: false };
+  for (let i = 1; i < candles.length; i++) {
+    const c = candles[i];
+    if (c.high > cur.price) {
+      if (cur.confirmed) peaks.push(cur);
+      cur = { time: c.time, price: c.high, confirmed: false };
+    } else if (c.low <= cur.price * (1 - drawdownPct)) {
+      cur.confirmed = true;
+    }
+  }
+  peaks.push(cur);
+  return peaks.map((p, i) => ({ price: p.price, time: p.time, current: i === peaks.length - 1 }));
+}
+
 // --- Vue detaillee d'un horizon, pour le graphique des fiches ---
 
 function lastFinite(values) {

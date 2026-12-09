@@ -4,6 +4,11 @@
 // RED, AMBER), de dataFetcher.js et de supportResistance.js.
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+const ATH_COLOR = "#185FA5";
+
+function athDate(time) {
+  return new Date(time).toLocaleDateString("fr-FR", { month: "2-digit", year: "2-digit" });
+}
 
 function svgEl(tag, attrs = {}, children = []) {
   const node = document.createElementNS(SVG_NS, tag);
@@ -74,7 +79,7 @@ function drawableLevel(level, model) {
   return { price: level.price, low: level.low, high: level.high, color, active: true, touches: level.touches, firstTouch: level.firstTouch };
 }
 
-function renderLevelChart({ candles, analysis, showPivots, timeframe, analysisStartTime }) {
+function renderLevelChart({ candles, analysis, showPivots, timeframe, analysisStartTime, athLevels }) {
   const W = 340;
   const H = 250;
   const L = 6;
@@ -151,6 +156,23 @@ function renderLevelChart({ candles, analysis, showPivots, timeframe, analysisSt
       }
       labels.push({ y: y(d.price), text: `${axisPrice(d.price)}${d.touches > 1 ? ` x${d.touches}` : ""}`, color: d.color, bold: false });
     });
+
+  const athHidden = [];
+  (athLevels || []).forEach((a) => {
+    if (a.price < yMin || a.price > yMax) {
+      athHidden.push(a);
+      return;
+    }
+    levelsGroup.appendChild(
+      svgEl("line", { x1: L, x2: rightX, y1: y(a.price), y2: y(a.price), stroke: ATH_COLOR, "stroke-width": 1.4, "stroke-dasharray": "8 3 2 3" })
+    );
+    levelsGroup.appendChild(
+      svgEl("text", { x: rightX - 2, y: y(a.price) - 3, "font-size": 9.5, "font-weight": 600, fill: ATH_COLOR, "text-anchor": "end" }, [
+        a.current ? "ATH actuel" : `ATH ${athDate(a.time)}`,
+      ])
+    );
+    labels.push({ y: y(a.price), text: axisPrice(a.price), color: ATH_COLOR, bold: false });
+  });
   svg.appendChild(levelsGroup);
 
   const pts = closes.map((c, i) => `${x(i).toFixed(1)},${y(c).toFixed(1)}`);
@@ -186,7 +208,7 @@ function renderLevelChart({ candles, analysis, showPivots, timeframe, analysisSt
     );
   });
 
-  return { svg, hidden };
+  return { svg, hidden, athHidden };
 }
 
 // --- Onglet "Graphique" des fiches ---
@@ -201,6 +223,25 @@ async function loadChartData(entry, timeframe) {
   const horizon = timeframe === "month" ? "long_terme" : "court_terme";
   const candles = await fetchHorizonCandles(source, horizon);
   return { candles, analysisCandles: candles, window: horizonWindowFor(source, horizon), horizon };
+}
+
+// Historique mensuel complet, uniquement pour reperer les sommets de cycle
+// (les 60 mois affiches ne remontent pas assez loin, ex: 2017 pour BTC).
+async function loadAthLevels(source) {
+  let candles;
+  if (source.venue === "hyperliquid") candles = await fetchHyperliquidKlines(source.pair, "1M", 240);
+  else if (source.venue === "kraken") candles = await fetchKrakenKlines(source.pair, "15d", 720);
+  else candles = await fetchBinanceKlines(source.pair, "1M", 1000);
+  return cycleAthLevels(candles);
+}
+
+function describeAth(athLevels, athHidden, athError) {
+  if (athError) return ` ATH indisponible : ${athError}.`;
+  if (!athLevels) return "";
+  const pct = Math.round(CONFIG.athDrawdownPct * 100);
+  const shown = athLevels.length - athHidden.length;
+  const out = athHidden.map((a) => `${a.current ? "ATH actuel" : `ATH ${athDate(a.time)}`} à ${axisPrice(a.price)}`).join(", ");
+  return ` ATH (record suivi d'une baisse d'au moins ${pct}%) : ${shown} affiché(s)${out ? `, hors échelle : ${out}` : ""}.`;
 }
 
 function describeAnalysis(analysis, hidden) {
@@ -220,7 +261,7 @@ function describeAnalysis(analysis, hidden) {
 }
 
 function chartPanelEl(entry) {
-  const state = { timeframe: "day", model: "lines", pivots: false };
+  const state = { timeframe: "day", model: "lines", pivots: false, ath: false };
   const cache = {};
   let drawToken = 0;
 
@@ -251,10 +292,17 @@ function chartPanelEl(entry) {
     draw();
   });
 
+  const athBox = el("input", { type: "checkbox", class: "chart-ath-box" });
+  athBox.addEventListener("change", () => {
+    state.ath = athBox.checked;
+    draw();
+  });
+
   const controls = el("div", { class: "chart-controls" }, [
     segmented([["h4", "4 h"], ["day", "Jour"], ["month", monthLabel]], () => state.timeframe, (v) => (state.timeframe = v)),
     segmented([["lines", "Lignes (actuel)"], ["zones", "Zones"]], () => state.model, (v) => (state.model = v)),
     el("label", { class: "chart-pivots" }, [pivotsBox, " Pivots"]),
+    el("label", { class: "chart-pivots" }, [athBox, " ATH"]),
   ]);
 
   async function draw() {
@@ -272,16 +320,30 @@ function chartPanelEl(entry) {
           ? buildZones(data.analysisCandles, data.window, data.horizon)
           : analyzeHorizonDetailed(data.analysisCandles, data.window, data.horizon);
       const analysisStartTime = data.analysisCandles.length < data.candles.length ? data.analysisCandles[0].time : null;
-      const { svg, hidden } = renderLevelChart({
+
+      let athLevels = null;
+      let athError = null;
+      if (state.ath) {
+        try {
+          if (!cache.ath) cache.ath = await loadAthLevels(entry.source);
+          athLevels = cache.ath;
+        } catch (e) {
+          athError = e.message;
+        }
+        if (token !== drawToken) return;
+      }
+
+      const { svg, hidden, athHidden } = renderLevelChart({
         candles: data.candles,
         analysis,
         showPivots: state.pivots,
         timeframe: state.timeframe,
         analysisStartTime,
+        athLevels,
       });
       host.innerHTML = "";
       host.appendChild(svg);
-      caption.textContent = describeAnalysis(analysis, hidden);
+      caption.textContent = describeAnalysis(analysis, hidden) + describeAth(athLevels, athHidden, athError);
     } catch (e) {
       if (token !== drawToken) return;
       host.innerHTML = "";

@@ -34,6 +34,9 @@ const CONFIG = {
   // affichee. 0.3 donne ~1% en 4h, ~2.3% en journalier (proche des 2% du
   // modele actuel) et ~12% en mensuel sur le marche actuel.
   srZoneAtrMultiplier: 0.3,
+  // Sommets de cycle ("ATH anciens"): un record historique compte s'il est
+  // suivi d'une baisse d'au moins ce pourcentage avant d'etre depasse.
+  athDrawdownPct: 0.4,
 
   // Une granularite de bougies dediee par horizon plutot qu'une seule
   // fenetre journaliere tranchee en trois: plus juste (un support long
