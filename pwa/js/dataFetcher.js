@@ -154,9 +154,11 @@ async function getWatchlist(limit = CONFIG.watchlistSize) {
   }
 }
 
-async function fetchBinanceKlines(pair, interval = CONFIG.timeframe, limit = CONFIG.candlesHistory) {
+// endTime (ms, optionnel): ne renvoie que les bougies ouvertes avant cet
+// instant, pour remonter plus loin que la limite de 1000 bougies.
+async function fetchBinanceKlines(pair, interval = CONFIG.timeframe, limit = CONFIG.candlesHistory, endTime = null) {
   const resp = await fetch(
-    `https://api.binance.com/api/v3/klines?symbol=${pair}&interval=${interval}&limit=${limit}`
+    `https://api.binance.com/api/v3/klines?symbol=${pair}&interval=${interval}&limit=${limit}${endTime ? `&endTime=${endTime}` : ""}`
   );
   if (!resp.ok) throw new Error(`Binance klines ${pair}: HTTP ${resp.status}`);
   const raw = await resp.json();

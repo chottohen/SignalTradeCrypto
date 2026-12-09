@@ -2,7 +2,11 @@
 const CONFIG = {
   watchlistSize: 10,
   timeframe: "1d",
-  candlesHistory: 250,
+  // Historique journalier charge pour les indicateurs. L'EMA200 est amorcee
+  // sur la premiere bougie: avec 250 jours cette amorce pesait encore ~8% et
+  // decalait la MM200 de 2 a 4%; a 600 jours elle ne pese plus que ~0,3%.
+  candlesHistory: 600,
+  chartDailyCandles: 250, // bougies affichees sur le graphique journalier
 
   capitalTotal: 10000.0,
   riskPerTradePct: 0.01,

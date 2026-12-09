@@ -5,6 +5,10 @@
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const ATH_COLOR = "#185FA5";
+const MA_STYLES = [
+  { key: "ma50", label: "MM50", color: "#B8620B", width: 1.3 },
+  { key: "ma200", label: "MM200", color: "#7A4FA3", width: 1.8 },
+];
 
 function athDate(time) {
   return new Date(time).toLocaleDateString("fr-FR", { month: "2-digit", year: "2-digit" });
@@ -79,7 +83,7 @@ function drawableLevel(level, model) {
   return { price: level.price, low: level.low, high: level.high, color, active: true, touches: level.touches, firstTouch: level.firstTouch };
 }
 
-function renderLevelChart({ candles, analysis, showPivots, timeframe, analysisStartTime, athLevels }) {
+function renderLevelChart({ candles, analysis, showPivots, timeframe, analysisStartTime, athLevels, maSeries }) {
   const W = 340;
   const H = 250;
   const L = 6;
@@ -91,8 +95,10 @@ function renderLevelChart({ candles, analysis, showPivots, timeframe, analysisSt
   const rightX = L + plotW;
   const n = candles.length;
   const closes = candles.map((c) => c.close);
-  const lo = Math.min(...closes);
-  const hi = Math.max(...closes);
+  // L'echelle suit le prix et, s'ils sont affiches, les moyennes mobiles.
+  const scaled = maSeries ? closes.concat(maSeries.ma50, maSeries.ma200).filter((v) => v != null) : closes;
+  const lo = Math.min(...scaled);
+  const hi = Math.max(...scaled);
   const pad = (hi - lo) * 0.06 || hi * 0.02;
   const yMin = lo - pad;
   const yMax = hi + pad;
@@ -173,6 +179,30 @@ function renderLevelChart({ candles, analysis, showPivots, timeframe, analysisSt
     );
     labels.push({ y: y(a.price), text: axisPrice(a.price), color: ATH_COLOR, bold: false });
   });
+
+  const maHidden = [];
+  if (maSeries) {
+    MA_STYLES.forEach(({ key, label, color, width }) => {
+      const vals = maSeries[key];
+      let d = "";
+      vals.forEach((v, i) => {
+        if (v == null) return;
+        d += `${i > 0 && vals[i - 1] != null ? "L" : "M"} ${x(i).toFixed(1)},${y(v).toFixed(1)} `;
+      });
+      if (!d) return;
+      levelsGroup.appendChild(svgEl("path", { d, fill: "none", stroke: color, "stroke-width": width, "stroke-linejoin": "round" }));
+      const lastVal = vals[vals.length - 1];
+      if (lastVal == null) return;
+      if (lastVal < yMin || lastVal > yMax) {
+        maHidden.push(`${label} à ${axisPrice(lastVal)}`);
+        return;
+      }
+      levelsGroup.appendChild(
+        svgEl("text", { x: rightX - 2, y: y(lastVal) - 3, "font-size": 9.5, "font-weight": 600, fill: color, "text-anchor": "end" }, [label])
+      );
+      labels.push({ y: y(lastVal), text: axisPrice(lastVal), color, bold: false });
+    });
+  }
   svg.appendChild(levelsGroup);
 
   const pts = closes.map((c, i) => `${x(i).toFixed(1)},${y(c).toFixed(1)}`);
@@ -208,7 +238,7 @@ function renderLevelChart({ candles, analysis, showPivots, timeframe, analysisSt
     );
   });
 
-  return { svg, hidden, athHidden };
+  return { svg, hidden, athHidden, maHidden };
 }
 
 // --- Onglet "Graphique" des fiches ---
@@ -217,7 +247,8 @@ async function loadChartData(entry, timeframe) {
   const source = entry.source;
   if (timeframe === "day") {
     const cfg = CONFIG.srHorizons.moyen_terme;
-    const candles = await fetchCandles(source);
+    // fetchCandles renvoie tout l'historique des indicateurs (600 j): on n'affiche que les derniers.
+    const candles = (await fetchCandles(source)).slice(-CONFIG.chartDailyCandles);
     return { candles, analysisCandles: candles.slice(-cfg.candles), window: cfg.window, horizon: "moyen_terme" };
   }
   const horizon = timeframe === "month" ? "long_terme" : "court_terme";
@@ -233,6 +264,49 @@ async function loadAthLevels(source) {
   else if (source.venue === "kraken") candles = await fetchKrakenKlines(source.pair, "15d", 720);
   else candles = await fetchBinanceKlines(source.pair, "1M", 1000);
   return cycleAthLevels(candles);
+}
+
+// Historique journalier long (~5,5 ans sur Binance): le graphique mensuel
+// couvre 5 ans et la MM200 doit y etre convergee (la fiche, elle, charge
+// CONFIG.candlesHistory jours).
+async function fetchDailyHistory(source) {
+  if (source.venue === "hyperliquid") return fetchHyperliquidKlines(source.pair, "1d", 2000);
+  if (source.venue === "kraken") return fetchKrakenKlines(source.pair, "1d", 720); // maximum de l'API
+  const recent = await fetchBinanceKlines(source.pair, "1d", 1000);
+  const older = await fetchBinanceKlines(source.pair, "1d", 1000, recent[0].time - 1);
+  return older.concat(recent);
+}
+
+// Moyennes mobiles exponentielles journalieres (memes periodes que la fiche).
+async function loadMovingAverages(source) {
+  const daily = await fetchDailyHistory(source);
+  const closes = daily.map((c) => c.close);
+  return {
+    times: daily.map((c) => c.time),
+    ma50: ema(closes, CONFIG.emaSlow),
+    ma200: ema(closes, CONFIG.emaTrend),
+  };
+}
+
+// Valeur de la MM journaliere pour chaque bougie du graphique: derniere valeur
+// connue a la fin de la bougie (fin de mois pour le mensuel, jour du contact
+// pour le 4 h). Les valeurs avant `periode` bougies d'historique sont
+// ignorees: l'EMA n'y est pas fiable.
+function movingAverageSeries(candles, ma, key, period) {
+  let j = 0;
+  return candles.map((c, i) => {
+    const limit = i + 1 < candles.length ? candles[i + 1].time - 1 : Infinity;
+    if (ma.times[0] > limit) return null;
+    while (j + 1 < ma.times.length && ma.times[j + 1] <= limit) j++;
+    return j >= period - 1 ? ma[key][j] : null;
+  });
+}
+
+function describeMa(maSeries, maHidden, maError) {
+  if (maError) return ` Moyennes mobiles indisponibles : ${maError}.`;
+  if (!maSeries) return "";
+  const out = maHidden.length ? ` Hors échelle : ${maHidden.join(", ")}.` : "";
+  return ` MM50 (orange) et MM200 (violet) : moyennes mobiles exponentielles journalières, comme sur la fiche.${out}`;
 }
 
 function describeAth(athLevels, athHidden, athError) {
@@ -261,7 +335,7 @@ function describeAnalysis(analysis, hidden) {
 }
 
 function chartPanelEl(entry) {
-  const state = { timeframe: "day", model: "lines", pivots: false, ath: false };
+  const state = { timeframe: "day", model: "lines", pivots: false, ath: false, ma: false };
   const cache = {};
   let drawToken = 0;
 
@@ -298,11 +372,18 @@ function chartPanelEl(entry) {
     draw();
   });
 
+  const maBox = el("input", { type: "checkbox", class: "chart-ma-box" });
+  maBox.addEventListener("change", () => {
+    state.ma = maBox.checked;
+    draw();
+  });
+
   const controls = el("div", { class: "chart-controls" }, [
     segmented([["h4", "4 h"], ["day", "Jour"], ["month", monthLabel]], () => state.timeframe, (v) => (state.timeframe = v)),
     segmented([["lines", "Lignes (actuel)"], ["zones", "Zones"]], () => state.model, (v) => (state.model = v)),
     el("label", { class: "chart-pivots" }, [pivotsBox, " Pivots"]),
     el("label", { class: "chart-pivots" }, [athBox, " ATH"]),
+    el("label", { class: "chart-pivots" }, [maBox, " MM50/200"]),
   ]);
 
   async function draw() {
@@ -333,17 +414,34 @@ function chartPanelEl(entry) {
         if (token !== drawToken) return;
       }
 
-      const { svg, hidden, athHidden } = renderLevelChart({
+      let maSeries = null;
+      let maError = null;
+      if (state.ma) {
+        try {
+          if (!cache.ma) cache.ma = await loadMovingAverages(entry.source);
+          maSeries = {
+            ma50: movingAverageSeries(data.candles, cache.ma, "ma50", CONFIG.emaSlow),
+            ma200: movingAverageSeries(data.candles, cache.ma, "ma200", CONFIG.emaTrend),
+          };
+        } catch (e) {
+          maError = e.message;
+        }
+        if (token !== drawToken) return;
+      }
+
+      const { svg, hidden, athHidden, maHidden } = renderLevelChart({
         candles: data.candles,
         analysis,
         showPivots: state.pivots,
         timeframe: state.timeframe,
         analysisStartTime,
         athLevels,
+        maSeries,
       });
       host.innerHTML = "";
       host.appendChild(svg);
-      caption.textContent = describeAnalysis(analysis, hidden) + describeAth(athLevels, athHidden, athError);
+      caption.textContent =
+        describeAnalysis(analysis, hidden) + describeAth(athLevels, athHidden, athError) + describeMa(maSeries, maHidden, maError);
     } catch (e) {
       if (token !== drawToken) return;
       host.innerHTML = "";
