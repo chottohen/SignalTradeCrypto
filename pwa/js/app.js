@@ -231,6 +231,11 @@ function cardEl(entry) {
       chartBuilt = true;
       chartPanel.appendChild(chartPanelEl(entry));
     }
+    // Bloc on-chain (BTC): charge a la premiere ouverture de l'onglet Details.
+    if (name === "details") {
+      const holders = detailsPanel.querySelector(".holders-block");
+      if (holders && holders.loadHolders) holders.loadHolders();
+    }
   };
   Object.keys(tabs).forEach((key) => tabs[key].addEventListener("click", () => selectTab(key)));
 
@@ -373,6 +378,11 @@ function detailsContent(entry) {
       el("div", {}, [el("p", { class: "kv-label", textContent: "Baissier" }), confList(result.confirmationsBear || [], "bear")]),
     ])
   );
+
+  if (result.symbol === "BTC") {
+    sections.push(title("Détenteurs long terme (BTC)"));
+    sections.push(holdersBlockEl());
+  }
 
   sections.push(title("Support / résistance"));
   sections.push(srTableEl(levels, result.close));

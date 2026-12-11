@@ -42,6 +42,13 @@ const CONFIG = {
   // suivi d'une baisse d'au moins ce pourcentage avant d'etre depasse.
   athDrawdownPct: 0.4,
 
+  // Bloc "detenteurs long terme" (BTC, source BGeometrics gratuite: 15
+  // requetes/jour). Cache de 24 h, fenetre de 120 jours demandee.
+  holdersCacheHours: 24,
+  holdersWindowDays: 120,
+  // Rapport profits/pertes realises a partir duquel un cote est dit dominant.
+  holdersBalanceRatio: 1.5,
+
   // Une granularite de bougies dediee par horizon plutot qu'une seule
   // fenetre journaliere tranchee en trois: plus juste (un support long
   // terme n'a pas de sens lu sur un graphique journalier) et ca evite le

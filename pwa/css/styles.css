@@ -526,6 +526,21 @@ main {
   .kv-grid { grid-template-columns: repeat(2, 1fr); }
 }
 
+/* --- Bloc detenteurs long terme (BTC) --- */
+
+.holders-verdict {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #2C2C2A;
+}
+.holders-spark {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 8px;
+}
+
 /* --- Onglet Graphique --- */
 
 .chart-controls {
